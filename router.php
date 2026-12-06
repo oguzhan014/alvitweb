@@ -7,7 +7,7 @@ $path = rawurldecode(parse_url($uri, PHP_URL_PATH) ?: '/');
 if (strpos($path, "\0") !== false || preg_match('#(?:^|/)\.\.(?:/|$)#', $path)) { http_response_code(403); return true; }
 
 // Hassas dosya ve klasorlere erisimi engelle
-if (preg_match('#^/(data|includes)/|^/\.(git|claude|user\.ini|htaccess)#', $path)) {
+if (preg_match('#^/(data|includes|db)/|^/\.(git|claude|user\.ini|htaccess)#', $path)) {
     http_response_code(403);
     echo 'Forbidden';
     return true;

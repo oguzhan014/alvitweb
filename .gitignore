@@ -9,3 +9,4 @@ dogan/
 task.md
 data/.login_attempts.json
 notlar/
+config.db.php

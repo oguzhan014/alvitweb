@@ -16,6 +16,7 @@ RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
 # ---- GÜVENLİK ----
 RewriteRule ^data/ - [F,L]
 RewriteRule ^includes/ - [F,L]
+RewriteRule ^db/ - [F,L]
 RewriteRule ^\.git - [F,L]
 RewriteRule ^\.claude - [F,L]
 
