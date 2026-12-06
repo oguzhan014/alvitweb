@@ -1,17 +1,30 @@
+DirectoryIndex index.php
 RewriteEngine On
+ 
 
-# ---- HTTPS + WWW YÖNLENDIRME ----
-RewriteCond %{HTTPS} off
-RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+# ---- HTTPS + WWW YÖNLENDİRME ----
 
+# Alvit: HTTPS ve WWW adresine yönlendir
 RewriteCond %{HTTP_HOST} ^alvit\.com\.tr$ [NC]
 RewriteRule ^ https://www.alvit.com.tr%{REQUEST_URI} [R=301,L]
+
+# Diğer adresler: alan adını koruyarak HTTPS'e yönlendir
+# test.quarterbath.com da bu kuralla çalışır
+RewriteCond %{HTTPS} off
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
 
 # ---- GÜVENLİK ----
 RewriteRule ^data/ - [F,L]
 RewriteRule ^includes/ - [F,L]
 RewriteRule ^\.git - [F,L]
 RewriteRule ^\.claude - [F,L]
+
+# Admin istekleri fiziksel dizin/dosya kontrolünden önce ana router'a gider.
+RewriteRule ^admin(?:/.*)?$ index.php [L]
+# PHP şablonlarına doğrudan erişimi engelle.
+RewriteRule ^pages(?:/|$) - [F,L]
+RewriteRule (^|/)\.(?!well-known(?:/|$)) - [F,L]
+RewriteRule \.(?:py|bak|sql|zip|tmp)$ - [F,L,NC]
 
 # ---- STATIK DOSYALAR ----
 RewriteCond %{REQUEST_FILENAME} -f

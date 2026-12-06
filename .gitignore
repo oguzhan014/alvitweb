@@ -7,3 +7,4 @@ node_modules/
 drive/
 dogan/
 task.md
+data/.login_attempts.json

@@ -11,7 +11,7 @@ session_start();
 require_once __DIR__ . '/includes/helpers.php';
 require_once __DIR__ . '/includes/seo.php';
 
-$uri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+$uri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH) ?: '/';
 $uri = rtrim($uri, '/');
 if (empty($uri)) $uri = '/';
 
@@ -110,7 +110,8 @@ switch (true) {
         break;
 
     // Admin panel
-    case strpos($uri, '/admin') === 0:
+    case $uri === '/admin' || strpos($uri, '/admin/') === 0:
+        define('ADMIN_ENTRY', true);
         include __DIR__ . '/admin/index.php';
         break;
 

@@ -39,7 +39,7 @@ function seoMetaTags($options = []) {
     $type = $options['type'] ?? 'website';
     $canonical = $options['canonical'] ?? seoCanonical();
 
-    if ($image && !str_starts_with($image, 'http')) {
+    if ($image && strpos($image, 'http') !== 0) {
         $image = SITE_URL . '/' . ltrim($image, '/');
     }
 

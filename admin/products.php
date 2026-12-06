@@ -1,4 +1,6 @@
 <?php
+if (!defined('ADMIN_ENTRY')) { http_response_code(403); exit('Forbidden'); }
+
 require_once __DIR__ . '/layout.php';
 $products = getProducts();
 $categories = getCategories();
@@ -21,7 +23,7 @@ $message = '';
 if (preg_match('#/products/delete/(\d+)$#', $adminUri, $m)) {
     $delId = (int)$m[1];
     $products = array_values(array_filter($products, fn($p) => $p['id'] != $delId));
-    saveJson('products.json', $products);
+    adminSaveJson('products.json', $products);
     header('Location: /admin/products?msg=deleted');
     exit;
 }
@@ -138,7 +140,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
         unset($p);
-        saveJson('products.json', $products);
+        adminSaveJson('products.json', $products);
         adminRedirect('/admin/products/edit/' . (int)$id, $docError ?: 'updated');
     } else {
         // YENİ EKLE
@@ -163,7 +165,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ];
         if ($collection !== '') $newProduct['collection'] = $collection;
         $products[] = $newProduct;
-        saveJson('products.json', $products);
+        adminSaveJson('products.json', $products);
         adminRedirect('/admin/products/edit/' . (int)$newProduct['id'], $docError ?: 'added');
     }
 }
@@ -198,7 +200,7 @@ if ($action === 'form'):
 </div>
 
 <?php if ($message): ?>
-<div class="alert <?= str_contains($message, '⚠️') ? 'alert-danger' : 'alert-success' ?>"><?= $message ?></div>
+<div class="alert <?= strpos($message, '⚠️') !== false ? 'alert-danger' : 'alert-success' ?>"><?= $message ?></div>
 <?php endif; ?>
 
 <div class="admin-card">
@@ -497,8 +499,7 @@ document.getElementById('addSpecRow').addEventListener('click', function() {
         <td><?= !empty($p['featured']) ? '&#11088;' : '-' ?></td>
         <td>
           <a href="/admin/products/edit/<?= $p['id'] ?>" class="btn-admin btn-admin-info btn-admin-sm">Düzenle</a>
-          <a href="/admin/products/delete/<?= $p['id'] ?>" class="btn-admin btn-admin-danger btn-admin-sm"
-             onclick="return confirm('<?= e(addslashes($p['name'])) ?> silinecek. Emin misiniz?\n\nBu işlem geri alınamaz.')">Sil</a>
+          <button type="submit" form="admin-delete-form" formaction="/admin/products/delete/<?= $p['id'] ?>" class="btn-admin btn-admin-danger btn-admin-sm" onclick="return confirm('Bu kaydı silmek istediğinize emin misiniz?')">Sil</button>
         </td>
       </tr>
       <?php endforeach; ?>
@@ -508,4 +509,5 @@ document.getElementById('addSpecRow').addEventListener('click', function() {
 
 <?php endif; ?>
 
+<form id="admin-delete-form" method="POST" hidden><?= csrfField() ?></form>
 <?php adminFooter(); ?>

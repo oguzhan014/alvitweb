@@ -68,8 +68,10 @@ function saveJson($file, $data) {
     }
 
     $path = DATA_DIR . $file;
-    $tmp = $path . '.tmp';
+    $tmp = tempnam(dirname($path), '.write-');
+    if ($tmp === false) return false;
     if (file_put_contents($tmp, $json) === false) {
+        @unlink($tmp);
         error_log('saveJson: ' . $file . ' yazilamadi');
         return false;
     }
@@ -96,14 +98,14 @@ function csrfField() {
 function csrfCheck() {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') return true;
     $token = $_POST['_token'] ?? '';
-    return hash_equals(csrfToken(), $token);
+    return is_string($token) && hash_equals(csrfToken(), $token);
 }
 
 // ---- BRUTE-FORCE KORUMASI ----
 function loginRateLimit() {
     $file = DATA_DIR . '.login_attempts.json';
     $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
-    $attempts = file_exists($file) ? json_decode(file_get_contents($file), true) : [];
+    $attempts = file_exists($file) ? (json_decode(file_get_contents($file), true) ?: []) : [];
     $now = time();
     $attempts = array_filter($attempts, fn($a) => ($now - $a['time']) < 900);
     $myAttempts = array_filter($attempts, fn($a) => $a['ip'] === $ip);
@@ -112,7 +114,7 @@ function loginRateLimit() {
 
 function loginAttemptRecord() {
     $file = DATA_DIR . '.login_attempts.json';
-    $attempts = file_exists($file) ? json_decode(file_get_contents($file), true) : [];
+    $attempts = file_exists($file) ? (json_decode(file_get_contents($file), true) ?: []) : [];
     $now = time();
     $attempts = array_filter($attempts, fn($a) => ($now - $a['time']) < 900);
     $attempts[] = ['ip' => $_SERVER['REMOTE_ADDR'] ?? 'unknown', 'time' => $now];
@@ -163,6 +165,14 @@ function cleanPostText($input) {
         return $out;
     }
     return is_string($input) ? cleanUtf8($input) : $input;
+}
+
+function adminSaveJson($file, $data) {
+    if (!saveJson($file, $data)) {
+        http_response_code(500);
+        exit('Kayıt yazılamadı. data klasörünün yazma izinlerini kontrol edin.');
+    }
+    return true;
 }
 
 function getSettings() {
@@ -404,6 +414,9 @@ function getNextId($items) {
 }
 
 function uploadImage($file, $subdir = 'products') {
+    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'] ?? '')) return false;
+    $image = @getimagesize($file['tmp_name']);
+    if (!$image || !in_array($image['mime'], ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], true)) return false;
     $targetDir = UPLOAD_DIR . $subdir . '/';
     if (!is_dir($targetDir)) mkdir($targetDir, 0777, true);
 
@@ -411,7 +424,7 @@ function uploadImage($file, $subdir = 'products') {
     $allowed = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
     if (!in_array($ext, $allowed)) return false;
 
-    $filename = slugify(pathinfo($file['name'], PATHINFO_FILENAME)) . '-' . time() . '.' . $ext;
+    $filename = slugify(pathinfo($file['name'], PATHINFO_FILENAME)) . '-' . bin2hex(random_bytes(8)) . '.' . $ext;
     $targetPath = $targetDir . $filename;
 
     if (move_uploaded_file($file['tmp_name'], $targetPath)) {
@@ -431,7 +444,7 @@ function uploadDocument($file, $subdir = '') {
     $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
     if (!in_array($ext, ['pdf', 'doc', 'docx', 'xls', 'xlsx'], true)) return false;
 
-    $filename = slugify(pathinfo($file['name'], PATHINFO_FILENAME)) . '-' . time() . '.' . $ext;
+    $filename = slugify(pathinfo($file['name'], PATHINFO_FILENAME)) . '-' . bin2hex(random_bytes(8)) . '.' . $ext;
     if (!move_uploaded_file($file['tmp_name'], $targetDir . $filename)) return false;
 
     return 'assets/documents/' . ($subdir ? trim($subdir, '/') . '/' : '') . $filename;
@@ -466,5 +479,5 @@ function getCategoryImage($category) {
 }
 
 function e($str) {
-    return htmlspecialchars($str, ENT_QUOTES, 'UTF-8');
+    return htmlspecialchars((string)($str ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
