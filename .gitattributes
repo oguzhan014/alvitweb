@@ -1,0 +1,36 @@
+# Satır sonlarını depoda daima LF tut; çalışma kopyasında da LF kullan.
+* text=auto eol=lf
+
+# Metin dosyaları
+*.php   text eol=lf
+*.css   text eol=lf
+*.js    text eol=lf
+*.json  text eol=lf
+*.html  text eol=lf
+*.xml   text eol=lf
+*.svg   text eol=lf
+*.txt   text eol=lf
+*.py    text eol=lf
+*.ini   text eol=lf
+.htaccess   text eol=lf
+.user.ini   text eol=lf
+.gitignore  text eol=lf
+
+# Windows toplu iş dosyaları CRLF kalmalı
+*.bat   text eol=crlf
+
+# İkili dosyalar: dokunma
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.webp  binary
+*.ico   binary
+*.pdf   binary
+*.doc   binary
+*.docx  binary
+*.xls   binary
+*.xlsx  binary
+*.woff  binary
+*.woff2 binary
+*.ttf   binary
