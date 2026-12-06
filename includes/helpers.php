@@ -8,22 +8,8 @@ require_once __DIR__ . '/db.php';
 define('DATA_DIR', __DIR__ . '/../data/');
 define('UPLOAD_DIR', __DIR__ . '/../assets/images/');
 
-/**
- * İstek boyunca süren basit önbellek.
- *
- * JSON sürümünde getProducts() her çağrıldığında dosya yeniden
- * okunuyordu ve bu bazı yerlerde çok sık oluyordu (örn. searchProducts
- * her ürün için getCategoryById çağırıyor). Aynı davranışı veritabanında
- * tekrarlamak istek başına yüzlerce sorgu demek olurdu; bu yüzden
- * "hepsini yükle" fonksiyonları sonucu bir kez alıp saklar.
- */
-function dbCache($anahtar, callable $uret) {
-    static $kutu = [];
-    if (!array_key_exists($anahtar, $kutu)) {
-        $kutu[$anahtar] = $uret();
-    }
-    return $kutu[$anahtar];
-}
+// dbCache() ve dbCacheTemizle() includes/db.php icinde tanimli;
+// yazma yardimcilari onbellegi kendiliginden bosaltabilsin diye orada.
 
 // ---- DİL SİSTEMİ ----
 $GLOBALS['_lang'] = 'tr';
@@ -65,42 +51,11 @@ function switchLangUrl() {
     return preg_replace('#^/en#', '', $uri) ?: '/';
 }
 
-function loadJson($file) {
-    $path = DATA_DIR . $file;
-    if (!file_exists($path)) return [];
-    $content = file_get_contents($path);
-    return json_decode($content, true) ?: [];
-}
-
-/**
- * JSON veri dosyasını güvenli şekilde yazar.
- *
- * json_encode bozuk UTF-8'de false döndüğü için önce kodlama denenir;
- * başarısızsa dosyaya dokunulmaz. Yazma da geçici dosya üzerinden
- * yapılır, böylece yarım kalan bir yazma mevcut veriyi bozmaz.
- */
-function saveJson($file, $data) {
-    $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    if ($json === false) {
-        error_log('saveJson: ' . $file . ' kodlanamadi - ' . json_last_error_msg());
-        return false;
-    }
-
-    $path = DATA_DIR . $file;
-    $tmp = tempnam(dirname($path), '.write-');
-    if ($tmp === false) return false;
-    if (file_put_contents($tmp, $json) === false) {
-        @unlink($tmp);
-        error_log('saveJson: ' . $file . ' yazilamadi');
-        return false;
-    }
-    if (!rename($tmp, $path)) {
-        @unlink($tmp);
-        error_log('saveJson: ' . $file . ' degistirilemedi');
-        return false;
-    }
-    return true;
-}
+// NOT: loadJson() ve saveJson() kaldirildi. Tum okuma/yazma veritabanindan
+// geciyor; bu fonksiyonlarin durmasi ikinci bir yazma yolu birakir ve
+// dosyalarin veritabanindan sessizce ayrismasina yol acardi.
+// data/*.json dosyalari aktarim kaynagi olarak yerinde duruyor
+// (bkz. db/migrate.php, gecis tamamlanınca o da silinecek).
 
 // ---- CSRF KORUMASI ----
 function csrfToken() {
@@ -184,14 +139,6 @@ function cleanPostText($input) {
         return $out;
     }
     return is_string($input) ? cleanUtf8($input) : $input;
-}
-
-function adminSaveJson($file, $data) {
-    if (!saveJson($file, $data)) {
-        http_response_code(500);
-        exit('Kayıt yazılamadı. data klasörünün yazma izinlerini kontrol edin.');
-    }
-    return true;
 }
 
 /**
@@ -616,13 +563,9 @@ function slugify($text) {
     return trim($text, '-');
 }
 
-function getNextId($items) {
-    $maxId = 0;
-    foreach ($items as $item) {
-        if ($item['id'] > $maxId) $maxId = $item['id'];
-    }
-    return $maxId + 1;
-}
+// NOT: getNextId() kaldirildi. Yeni kayitlarin id'si AUTO_INCREMENT'ten
+// geliyor; "en buyuk id + 1" iki kisi ayni anda eklediginde ayni id'yi
+// uretebiliyordu.
 
 function uploadImage($file, $subdir = 'products') {
     if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'] ?? '')) return false;

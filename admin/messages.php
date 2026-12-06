@@ -1,23 +1,24 @@
 <?php
 require_once __DIR__ . '/layout.php';
-$messages = loadJson('messages.json');
+$messages = getMessages();
 
 // Mesajı sil
 if (isset($_POST['delete'])) {
     $delId = (int)$_POST['delete'];
-    $messages = array_values(array_filter($messages, fn($m) => $m['id'] != $delId));
-    saveJson('messages.json', $messages);
+    dbSil('messages', ['id' => $delId]);
     adminRedirect('/admin/messages', 'Mesaj silindi.');
 }
 
 // Mesajı okundu olarak işaretle
+// Yönlendirme yok, sayfa aşağıda basılmaya devam ediyor; bu yüzden
+// bellekteki $messages da güncelleniyor.
 if (isset($_GET['read'])) {
     $readId = (int)$_GET['read'];
+    dbGuncelle('messages', ['is_read' => 1], ['id' => $readId]);
     foreach ($messages as &$m) {
         if ($m['id'] == $readId) { $m['read'] = true; break; }
     }
     unset($m);
-    saveJson('messages.json', $messages);
 }
 
 // Detay görünümü
@@ -32,7 +33,7 @@ if (isset($_GET['id'])) {
         }
     }
     unset($m);
-    if ($detail) saveJson('messages.json', $messages);
+    if ($detail) dbGuncelle('messages', ['is_read' => 1], ['id' => $viewId]);
 }
 
 adminHeader('Mesajlar');

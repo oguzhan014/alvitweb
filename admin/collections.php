@@ -1,22 +1,18 @@
 <?php
 require_once __DIR__ . '/layout.php';
 
-$collections = loadJson('collections.json');
+$collections = getCollectionsRaw();
 $products = getProducts();
 $message = '';
 
 // SİL
 if (preg_match('#/collections/delete/([a-z0-9-]+)$#', $adminUri, $m)) {
     $delSlug = $m[1];
-    unset($collections[$delSlug]);
-    saveJson('collections.json', $collections);
-
-    // Bu koleksiyona bağlı ürünlerin etiketini kaldır
-    foreach ($products as &$p) {
-        if (($p['collection'] ?? '') === $delSlug) unset($p['collection']);
-    }
-    unset($p);
-    saveJson('products.json', $products);
+    // products.collection_slug -> collections.slug uzerindeki foreign key
+    // ON DELETE SET NULL tanimli; bagli urunlerin etiketi tek satir silmekle
+    // kendiliginden bosaliyor. JSON surumunde bunu iki dosya yazarak
+    // yapiyorduk ve ikinci yazma basarisiz olursa veri tutarsiz kaliyordu.
+    dbSil('collections', ['slug' => $delSlug]);
 
     header('Location: /admin/collections?msg=deleted');
     exit;
@@ -35,39 +31,57 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $titleEn = trim($post['title_en'] ?? '');
         $entry['title'] = $title;
         $entry['title_en'] = $titleEn;
-        $entry['slug'] = $slug;
 
         if (!empty($_FILES['image']['name']) && $_FILES['image']['error'] === UPLOAD_ERR_OK) {
             $up = uploadImage($_FILES['image'], 'products');
             if ($up) $entry['image'] = 'assets/images/products/' . $up;
         }
 
-        // Slug değiştiyse eski kaydı kaldır, ürünleri yeni slug'a taşı
-        if ($origSlug !== '' && $origSlug !== $slug) {
-            unset($collections[$origSlug]);
-            foreach ($products as &$p) {
-                if (($p['collection'] ?? '') === $origSlug) $p['collection'] = $slug;
-            }
-            unset($p);
-            saveJson('products.json', $products);
-            $products = getProducts();
-        }
+        $mevcutVar = $origSlug !== '' && isset($collections[$origSlug]);
 
-        // Ürün sayısı ve kapak görselini güncel tut
-        $inCollection = array_values(array_filter($products, fn($p) => ($p['collection'] ?? '') === $slug));
-        $entry['count'] = count($inCollection);
+        // collections.slug birincil anahtar; cakisma olursa -2, -3 ... ekleniyor.
+        //
+        // DAVRANIS DEGISIKLIGI: JSON surumunde "yeni koleksiyon" formuna var
+        // olan bir baslik girilirse $collections[$slug] uzerine yaziliyordu,
+        // yani mevcut koleksiyon sessizce eziliyordu. Artik ayri bir kayit
+        // olusuyor (ornegin tulip-serisi-2); duzenleme yine orig_slug ile
+        // yapiliyor, dolayisiyla kasitli duzenlemeler etkilenmiyor.
+        $slug = dbTekilSlug('collections', $slug,
+            $mevcutVar ? $origSlug : null, 'slug');
+
+        // Kapak görseli verilmediyse koleksiyondaki ilk ürünün görselinden
+        // türetilir. Slug degisiyorsa urunler henuz eski slug'ta oldugu icin
+        // arama eski slug uzerinden yapilir.
+        $aranan = $mevcutVar ? $origSlug : $slug;
         if (empty($entry['image'])) {
-            foreach ($inCollection as $p) {
+            foreach ($products as $p) {
+                if (($p['collection'] ?? '') !== $aranan) continue;
                 if (!empty($p['images'][0])) {
                     $entry['image'] = 'assets/images/products/' . $p['images'][0];
                     break;
                 }
             }
         }
-        $entry['product_ids'] = $entry['product_ids'] ?? [];
 
-        $collections[$slug] = $entry;
-        saveJson('collections.json', $collections);
+        // count ve product_ids artik saklanmiyor: count her istekte
+        // urunlerden hesaplaniyor (getCollections), iliski ise
+        // products.collection_slug kolonunda duruyor.
+        $alanlar = [
+            'title'    => $entry['title'],
+            'title_en' => $entry['title_en'],
+            'image'    => $entry['image'] ?? '',
+        ];
+
+        if ($mevcutVar) {
+            // Slug degisirse foreign key ON UPDATE CASCADE sayesinde bagli
+            // urunlerin collection_slug degeri kendiliginden tasiniyor.
+            $alanlar['slug'] = $slug;
+            dbGuncelle('collections', $alanlar, ['slug' => $origSlug]);
+        } else {
+            $alanlar['slug'] = $slug;
+            $alanlar['sort_order'] = dbSiraSonu('collections');
+            dbEkle('collections', $alanlar);
+        }
         adminRedirect('/admin/collections/edit/' . $slug, $origSlug === '' ? 'added' : 'updated');
     }
     $message = 'Başlık zorunlu.';

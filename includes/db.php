@@ -120,6 +120,138 @@ function dbTransaction(callable $is) {
 }
 
 /**
+ * İstek boyunca süren basit önbellek.
+ *
+ * JSON sürümünde getProducts() her çağrıldığında dosya yeniden
+ * okunuyordu ve bu bazı yerlerde çok sık oluyordu (örn. searchProducts
+ * her ürün için getCategoryById çağırıyor). Aynı davranışı veritabanında
+ * tekrarlamak istek başına yüzlerce sorgu demek olurdu; bu yüzden
+ * "hepsini yükle" fonksiyonları sonucu bir kez alıp saklar.
+ *
+ * $anahtar null verilirse önbellek boşaltılır; dbCacheTemizle() bunu
+ * yapar ve her yazma işleminden sonra otomatik çağrılır.
+ */
+function dbCache($anahtar, callable $uret = null) {
+    static $kutu = [];
+    if ($anahtar === null) { $kutu = []; return null; }
+    if (!array_key_exists($anahtar, $kutu)) {
+        $kutu[$anahtar] = $uret();
+    }
+    return $kutu[$anahtar];
+}
+
+/** Önbelleği boşaltır. Yazma sonrası bayat veri okunmasını engeller. */
+function dbCacheTemizle() {
+    dbCache(null);
+}
+
+/**
+ * Tablo/kolon adını doğrular ve ters tırnağa alır.
+ *
+ * Adlar her zaman kodda sabit yazılır, hiçbir zaman istekten gelmez.
+ * Bu denetim, ileride yanlışlıkla dışarıdan bir ad geçirilirse
+ * sorgunun oluşmasını engellemek için var.
+ */
+function dbAd($ad) {
+    if (!is_string($ad) || !preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $ad)) {
+        dbFail('Gecersiz tablo/kolon adi.');
+    }
+    return '`' . $ad . '`';
+}
+
+/** $kosul dizisini "a = ? AND b IS NULL" biçimine çevirir. */
+function dbKosul(array $kosul, array &$parametre) {
+    $parcalar = [];
+    foreach ($kosul as $kolon => $deger) {
+        if ($deger === null) {
+            $parcalar[] = dbAd($kolon) . ' IS NULL';
+        } else {
+            $parcalar[] = dbAd($kolon) . ' = ?';
+            $parametre[] = $deger;
+        }
+    }
+    return $parcalar ? implode(' AND ', $parcalar) : '1=0';
+}
+
+/**
+ * Tek satır ekler, yeni id'yi döndürür.
+ * AUTO_INCREMENT'i olmayan tablolarda (collections) dönen değer kullanılmaz.
+ */
+function dbEkle($tablo, array $alanlar) {
+    if (!$alanlar) dbFail('dbEkle: alan verilmedi.');
+    $kolonlar = array_map('dbAd', array_keys($alanlar));
+    $yerler   = implode(', ', array_fill(0, count($alanlar), '?'));
+    dbQuery('INSERT INTO ' . dbAd($tablo) . ' (' . implode(', ', $kolonlar) . ')'
+          . ' VALUES (' . $yerler . ')', array_values($alanlar));
+    dbCacheTemizle();
+    return (int)db()->lastInsertId();
+}
+
+/** Koşula uyan satırları günceller, etkilenen satır sayısını döndürür. */
+function dbGuncelle($tablo, array $alanlar, array $kosul) {
+    if (!$alanlar) return 0;
+    $atamalar = [];
+    $parametre = [];
+    foreach ($alanlar as $kolon => $deger) {
+        $atamalar[] = dbAd($kolon) . ' = ?';
+        $parametre[] = $deger;
+    }
+    $nerede = dbKosul($kosul, $parametre);
+    $stmt = dbQuery('UPDATE ' . dbAd($tablo) . ' SET ' . implode(', ', $atamalar)
+                  . ' WHERE ' . $nerede, $parametre);
+    dbCacheTemizle();
+    return $stmt->rowCount();
+}
+
+/** Koşula uyan satırları siler, silinen satır sayısını döndürür. */
+function dbSil($tablo, array $kosul) {
+    $parametre = [];
+    $nerede = dbKosul($kosul, $parametre);
+    $stmt = dbQuery('DELETE FROM ' . dbAd($tablo) . ' WHERE ' . $nerede, $parametre);
+    dbCacheTemizle();
+    return $stmt->rowCount();
+}
+
+/**
+ * Tabloda tekil olacak bir slug üretir; çakışırsa sonuna -2, -3 ... ekler.
+ *
+ * JSON sürümünde slug tekilliği hiç denetlenmiyordu: aynı slug'a sahip
+ * ikinci kaydı getProductBySlug() hiçbir zaman bulamadığı için o kayıt
+ * sitede erişilemez oluyordu. Tablolarda slug UNIQUE olduğundan artık
+ * tekilleştiriliyor; sessiz veri kaybı yerine -2 ekli bir slug oluşuyor.
+ *
+ * @param string   $tablo
+ * @param string   $slug         İstenen slug
+ * @param mixed    $haricDeger   Güncellemede kaydın kendisi sayılmasın diye
+ * @param string   $kimlikKolon  Karşılaştırma kolonu (id ya da slug)
+ */
+function dbTekilSlug($tablo, $slug, $haricDeger = null, $kimlikKolon = 'id') {
+    $aday = $slug;
+    $i = 2;
+    while (true) {
+        $sql = 'SELECT COUNT(*) FROM ' . dbAd($tablo) . ' WHERE slug = ?';
+        $parametre = [$aday];
+        if ($haricDeger !== null) {
+            $sql .= ' AND ' . dbAd($kimlikKolon) . ' <> ?';
+            $parametre[] = $haricDeger;
+        }
+        if ((int)dbValue($sql, $parametre) === 0) return $aday;
+        $aday = $slug . '-' . $i++;
+    }
+}
+
+/**
+ * Listenin sonuna eklemek için sıra değeri: en büyük sort_order + 1.
+ * JSON sürümünde yeni kayıt dizinin sonuna ekleniyordu, aynı sonuç.
+ */
+function dbSiraSonu($tablo, array $kosul = []) {
+    $parametre = [];
+    $nerede = $kosul ? ' WHERE ' . dbKosul($kosul, $parametre) : '';
+    return (int)dbValue('SELECT COALESCE(MAX(sort_order), 0) + 1 FROM '
+        . dbAd($tablo) . $nerede, $parametre);
+}
+
+/**
  * JSON kolonları için: diziyi saklanacak metne çevirir.
  * Boş dizi de '[]' olarak yazılır, NULL ile karıştırılmaz.
  */

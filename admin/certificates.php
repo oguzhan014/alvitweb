@@ -7,8 +7,7 @@ $message = '';
 // SİL
 if (preg_match('#/certificates/delete/(\d+)$#', $adminUri, $m)) {
     $delId = (int)$m[1];
-    $certificates = array_values(array_filter($certificates, fn($c) => $c['id'] != $delId));
-    saveJson('certificates.json', $certificates);
+    dbSil('certificates', ['id' => $delId]);
     header('Location: /admin/certificates?msg=deleted');
     exit;
 }
@@ -28,26 +27,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($name !== '' && $file !== '') {
         if ($id) {
-            foreach ($certificates as &$c) {
-                if ($c['id'] == $id) {
-                    $c['name'] = $name;
-                    $c['category'] = $category ?: 'Diğer Belgeler';
-                    $c['file'] = $file;
-                    break;
-                }
-            }
-            unset($c);
-            saveJson('certificates.json', $certificates);
+            dbGuncelle('certificates', [
+                'name'     => $name,
+                'category' => $category ?: 'Diğer Belgeler',
+                'file'     => $file,
+            ], ['id' => $id]);
             adminRedirect('/admin/certificates/edit/' . (int)$id, 'updated');
         } else {
-            $newId = getNextId($certificates);
-            $certificates[] = [
-                'id' => $newId,
-                'name' => $name,
-                'category' => $category ?: 'Diğer Belgeler',
-                'file' => $file,
-            ];
-            saveJson('certificates.json', $certificates);
+            // id AUTO_INCREMENT'ten, sira listenin sonundan geliyor
+            $newId = dbEkle('certificates', [
+                'name'       => $name,
+                'category'   => $category ?: 'Diğer Belgeler',
+                'file'       => $file,
+                'sort_order' => dbSiraSonu('certificates'),
+            ]);
             adminRedirect('/admin/certificates/edit/' . (int)$newId, 'added');
         }
     }

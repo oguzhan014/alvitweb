@@ -19,35 +19,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($id) {
-        foreach ($sliders as &$s) {
-            if ($s['id'] == $id) {
-                $s['title'] = $title;
-                $s['title_en'] = $titleEn;
-                $s['subtitle'] = $subtitle;
-                $s['subtitle_en'] = $subtitleEn;
-                $s['link'] = $link;
-                $s['active'] = $active;
-                if ($image) $s['image'] = $image;
-                break;
-            }
-        }
-        unset($s);
-        saveJson('sliders.json', $sliders);
+        $yazilacak = [
+            'title'       => $title,
+            'title_en'    => $titleEn,
+            'subtitle'    => $subtitle,
+            'subtitle_en' => $subtitleEn,
+            'link'        => $link,
+            'active'      => $active ? 1 : 0,
+        ];
+        // Gorsel yalnizca yeni dosya yuklendiyse degisir; yoksa mevcut kalir
+        if ($image) $yazilacak['image'] = $image;
+        dbGuncelle('sliders', $yazilacak, ['id' => $id]);
         adminRedirect('/admin/sliders/edit/' . (int)$id, 'updated');
     } else {
-        $sliders[] = [
-            'id' => getNextId($sliders),
-            'title' => $title,
-            'title_en' => $titleEn,
-            'subtitle' => $subtitle,
+        $newId = dbEkle('sliders', [
+            'title'       => $title,
+            'title_en'    => $titleEn,
+            'subtitle'    => $subtitle,
             'subtitle_en' => $subtitleEn,
-            'image' => $image ?: 'assets/images/sliders/default.jpg',
-            'link' => $link,
-            'active' => $active,
-            'order' => count($sliders) + 1
-        ];
-        $newId = $sliders[count($sliders) - 1]['id'];
-        saveJson('sliders.json', $sliders);
+            'image'       => $image ?: 'assets/images/sliders/default.jpg',
+            'link'        => $link,
+            'active'      => $active ? 1 : 0,
+            'sort_order'  => dbSiraSonu('sliders'),
+        ]);
         adminRedirect('/admin/sliders/edit/' . (int)$newId, 'added');
     }
 }

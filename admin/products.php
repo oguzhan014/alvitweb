@@ -22,8 +22,7 @@ $message = '';
 // DELETE
 if (preg_match('#/products/delete/(\d+)$#', $adminUri, $m)) {
     $delId = (int)$m[1];
-    $products = array_values(array_filter($products, fn($p) => $p['id'] != $delId));
-    adminSaveJson('products.json', $products);
+    dbSil('products', ['id' => $delId]);
     header('Location: /admin/products?msg=deleted');
     exit;
 }
@@ -111,62 +110,60 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
+    // ---- Baglantilarin gecerliligi ----
+    // category_id / subcategory_id / collection formda var olan kayitlardan
+    // seciliyor, ama tablolarda foreign key var: gecersiz bir deger gelirse
+    // islem 500 ile patlardi. Onun yerine anlasilir bir uyari donuyor.
+    $katVar = (int)dbValue(
+        'SELECT COUNT(*) FROM categories WHERE id = ? AND parent_id IS NULL',
+        [$categoryId]) === 1;
+    if (!$katVar) {
+        adminRedirect($id ? '/admin/products/edit/' . (int)$id : '/admin/products/add', 'nocat');
+    }
+    if ($subcategoryId !== null) {
+        $altVar = (int)dbValue(
+            'SELECT COUNT(*) FROM categories WHERE id = ? AND parent_id = ?',
+            [$subcategoryId, $categoryId]) === 1;
+        if (!$altVar) $subcategoryId = null;
+    }
+    if ($collection !== ''
+        && (int)dbValue('SELECT COUNT(*) FROM collections WHERE slug = ?', [$collection]) === 0) {
+        $collection = '';
+    }
+
+    // products.slug UNIQUE. JSON surumunde ayni isimli iki urun ayni slug'i
+    // alabiliyor ve ikincisi sitede hic acilmiyordu; artik tekillestiriliyor.
+    $slug = dbTekilSlug('products', $slug, $id !== null ? (int)$id : null);
+
+    $alanlar = [
+        'name'            => $name,
+        'slug'            => $slug,
+        'code'            => $code,
+        'category_id'     => $categoryId,
+        'subcategory_id'  => $subcategoryId,
+        'features'        => $features,
+        'name_en'         => $nameEn,
+        'features_en'     => $featuresEn,
+        'palet'           => $palet,
+        'featured'        => $featured ? 1 : 0,
+        'highlights'      => dbJsonEncode($highlights),
+        'attributes'      => dbJsonEncode($attributes),
+        'spec_columns'    => dbJsonEncode($specColumns),
+        'spec_rows'       => dbJsonEncode($specRows),
+        'documents'       => dbJsonEncode($documents),
+        'collection_slug' => $collection !== '' ? $collection : null,
+    ];
+
     if ($id) {
-        // GÜNCELLE
-        foreach ($products as &$p) {
-            if ($p['id'] == $id) {
-                $p['name'] = $name;
-                $p['slug'] = $slug;
-                $p['code'] = $code;
-                $p['category_id'] = $categoryId;
-                $p['subcategory_id'] = $subcategoryId;
-                $p['features'] = $features;
-                $p['name_en'] = $nameEn;
-                $p['features_en'] = $featuresEn;
-                $p['palet'] = $palet;
-                $p['featured'] = $featured;
-                $p['highlights'] = $highlights;
-                $p['attributes'] = $attributes;
-                $p['spec_columns'] = $specColumns;
-                $p['spec_rows'] = $specRows;
-                $p['documents'] = $documents;
-                if ($collection !== '') {
-                    $p['collection'] = $collection;
-                } else {
-                    unset($p['collection']);
-                }
-                if (!empty($images)) $p['images'] = $images;
-                break;
-            }
-        }
-        unset($p);
-        adminSaveJson('products.json', $products);
+        // GÜNCELLE - gorsel yalnizca yeni dosya yuklendiyse degisir
+        if (!empty($images)) $alanlar['images'] = dbJsonEncode($images);
+        dbGuncelle('products', $alanlar, ['id' => (int)$id]);
         adminRedirect('/admin/products/edit/' . (int)$id, $docError ?: 'updated');
     } else {
-        // YENİ EKLE
-        $newProduct = [
-            'id' => getNextId($products),
-            'name' => $name,
-            'slug' => $slug,
-            'code' => $code,
-            'category_id' => $categoryId,
-            'subcategory_id' => $subcategoryId,
-            'features' => $features,
-            'name_en' => $nameEn,
-            'features_en' => $featuresEn,
-            'palet' => $palet,
-            'images' => $images,
-            'documents' => $documents,
-            'featured' => $featured,
-            'highlights' => $highlights,
-            'attributes' => $attributes,
-            'spec_columns' => $specColumns,
-            'spec_rows' => $specRows,
-        ];
-        if ($collection !== '') $newProduct['collection'] = $collection;
-        $products[] = $newProduct;
-        adminSaveJson('products.json', $products);
-        adminRedirect('/admin/products/edit/' . (int)$newProduct['id'], $docError ?: 'added');
+        // YENİ EKLE - id AUTO_INCREMENT'ten geliyor
+        $alanlar['images'] = dbJsonEncode($images);
+        $newId = dbEkle('products', $alanlar);
+        adminRedirect('/admin/products/edit/' . (int)$newId, $docError ?: 'added');
     }
 }
 
@@ -182,6 +179,7 @@ $message = adminFlash([
     'added'           => 'Ürün eklendi.',
     'updated'         => 'Ürün güncellendi.',
     'deleted'         => 'Ürün silindi.',
+    'nocat'           => '⚠️ Geçerli bir ana kategori seçilmedi. Ürün kaydedilmedi.',
     'post_too_large'  => '⚠️ Gönderilen veri çok büyük (maks: ' . ini_get('post_max_size') . '). Hiçbir değişiklik kaydedilmedi! Daha küçük dosya deneyin.',
     'doc_too_large'   => '⚠️ PDF dosyası çok büyük! Maksimum boyut: ' . ini_get('upload_max_filesize') . '. Ürün kaydedildi ama PDF yüklenemedi.',
     'doc_move_fail'   => '⚠️ PDF dosyası sunucuya yazılamadı (izin hatası). Ürün kaydedildi ama PDF yüklenemedi.',

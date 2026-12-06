@@ -35,60 +35,11 @@ function catProductCount($cat, $products) {
     return $n;
 }
 
-/** Kullanımdaki tüm kategori ve alt kategori id'leri. */
-function catUsedIds($categories) {
-    $used = [];
-    foreach ($categories as $c) {
-        $used[(int)$c['id']] = true;
-        foreach ($c['subcategories'] ?? [] as $s) $used[(int)$s['id']] = true;
-    }
-    return $used;
-}
-
-/** Yeni ana kategori id'si. Alt kategori id'leriyle çakışmayacak şekilde seçilir. */
-function catNextMainId($categories) {
-    $used = catUsedIds($categories);
-    $max  = 0;
-    foreach ($categories as $c) {
-        if ($c['id'] > $max) $max = (int)$c['id'];
-    }
-    $id = $max + 1;
-    while (isset($used[$id])) $id++;
-    return $id;
-}
-
-/**
- * Yeni alt kategori id'si.
- *
- * Eski "100 * ana_id + mevcut adet + 1" formülü, araya bir silme girdiğinde
- * var olan bir id'yi yeniden üretiyordu. Bunun yerine o kategorinin en büyük
- * alt id'sinden devam edilir ve tüm id'lere karşı çakışma kontrolü yapılır.
- */
-function catNextSubId($cat, $categories) {
-    $used = catUsedIds($categories);
-    $id   = 100 * (int)$cat['id'];
-    foreach ($cat['subcategories'] ?? [] as $s) {
-        if ($s['id'] > $id) $id = (int)$s['id'];
-    }
-    $id++;
-    while (isset($used[$id])) $id++;
-    return $id;
-}
-
-/** Aynı slug başka bir kayıtta varsa sonuna -2, -3 ... ekler. */
-function catUniqueSlug($slug, $categories, $selfId = null) {
-    $taken = [];
-    foreach ($categories as $c) {
-        if ($selfId === null || $c['id'] != $selfId) $taken[$c['slug']] = true;
-        foreach ($c['subcategories'] ?? [] as $s) {
-            if ($selfId === null || $s['id'] != $selfId) $taken[$s['slug']] = true;
-        }
-    }
-    if (!isset($taken[$slug])) return $slug;
-    $i = 2;
-    while (isset($taken[$slug . '-' . $i])) $i++;
-    return $slug . '-' . $i;
-}
+// NOT: catUsedIds / catNextMainId / catNextSubId kaldirildi. Kategori
+// id'leri artik AUTO_INCREMENT'ten geliyor; elle id uretmek hem gereksiz
+// hem de iki editor ayni anda eklerse ayni id'yi verebiliyordu.
+// catUniqueSlug de kaldirildi; yerine tabloya bakan dbTekilSlug() kullaniliyor
+// (bayat diziye degil gercek kayitlara bakar, slug kolonu UNIQUE).
 
 /** İşlem engellendiğinde uyarı koduyla listeye döner. */
 function catBlock($code, $n = 0) {
@@ -96,11 +47,30 @@ function catBlock($code, $n = 0) {
     exit;
 }
 
-/** order alanlarını dizideki fiziksel sırayla eşitler. */
-function catResequence(&$categories) {
+/**
+ * Bir seviyedeki sort_order değerlerini 1..n olarak yeniden numaralandırır.
+ *
+ * JSON sürümündeki catResequence() dizideki fiziksel sırayı 'order' alanına
+ * yazıyordu; bunun veritabanı karşılığı budur. Silme ve taşımadan sonra
+ * sırada boşluk kalmasın diye çağrılır.
+ *
+ * @param int|null $ustId null ise ana kategoriler, değilse o üstün altları
+ */
+function catSiraYenile($ustId = null) {
+    $satirlar = $ustId === null
+        ? dbAll('SELECT id FROM categories WHERE parent_id IS NULL ORDER BY sort_order, id')
+        : dbAll('SELECT id FROM categories WHERE parent_id = ? ORDER BY sort_order, id', [$ustId]);
     $i = 1;
-    foreach ($categories as &$c) { $c['order'] = $i++; }
-    unset($c);
+    foreach ($satirlar as $r) {
+        dbGuncelle('categories', ['sort_order' => $i++], ['id' => (int)$r['id']]);
+    }
+}
+
+/** Kaydın üst kategori id'sini döndürür; ana kategoride null. */
+function catUstId($id) {
+    $r = dbRow('SELECT parent_id FROM categories WHERE id = ?', [(int)$id]);
+    if (!$r) return false;
+    return $r['parent_id'] !== null ? (int)$r['parent_id'] : null;
 }
 
 // ------------------------------------------------------------
@@ -110,37 +80,26 @@ function catResequence(&$categories) {
 if (preg_match('#/categories/delete/(\d+)$#', $adminUri, $m)) {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') catBlock('method');
     $delId = (int)$m[1];
-    $found = false;
+    $ustId = catUstId($delId);
+    if ($ustId === false) catBlock('notfound');
 
-    // Ana kategori mi?
-    foreach ($categories as $i => $cat) {
-        if ($cat['id'] != $delId) continue;
-        $found = true;
-        if (!empty($cat['subcategories'])) catBlock('blocked_subs', count($cat['subcategories']));
-        $n = catProductCount($cat, $allProducts);
+    // Denetimler transaction'dan ONCE: catBlock() exit cagiriyor, transaction
+    // icinde cagrilsa commit atlanirdi.
+    if ($ustId === null) {
+        // Ana kategori: once alt kategori, sonra urun kontrolu (eski sirayla)
+        $altSayi = (int)dbValue('SELECT COUNT(*) FROM categories WHERE parent_id = ?', [$delId]);
+        if ($altSayi > 0) catBlock('blocked_subs', $altSayi);
+        $n = (int)dbValue('SELECT COUNT(*) FROM products WHERE category_id = ?', [$delId]);
         if ($n > 0) catBlock('blocked_products', $n);
-        array_splice($categories, $i, 1);
-        break;
+    } else {
+        $n = (int)dbValue('SELECT COUNT(*) FROM products WHERE subcategory_id = ?', [$delId]);
+        if ($n > 0) catBlock('blocked_products', $n);
     }
 
-    // Alt kategori mi?
-    if (!$found) {
-        foreach ($categories as $ci => $cat) {
-            foreach ($cat['subcategories'] ?? [] as $si => $sub) {
-                if ($sub['id'] != $delId) continue;
-                $found = true;
-                $n = catSubProductCount($delId, $allProducts);
-                if ($n > 0) catBlock('blocked_products', $n);
-                array_splice($categories[$ci]['subcategories'], $si, 1);
-                break 2;
-            }
-        }
-    }
-
-    if (!$found) catBlock('notfound');
-
-    catResequence($categories);
-    adminSaveJson('categories.json', $categories);
+    dbTransaction(function () use ($delId, $ustId) {
+        dbSil('categories', ['id' => $delId]);
+        catSiraYenile($ustId);
+    });
     adminRedirect('/admin/categories', 'deleted');
 }
 
@@ -151,41 +110,29 @@ if (preg_match('#/categories/move/(\d+)/(up|down)$#', $adminUri, $m)) {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') catBlock('method');
     $moveId = (int)$m[1];
     $step   = $m[2] === 'up' ? -1 : 1;
-    $found  = false;
+    $ustId  = catUstId($moveId);
+    if ($ustId === false) catBlock('notfound');
 
-    foreach ($categories as $i => $cat) {
-        if ($cat['id'] != $moveId) continue;
-        $found = true;
-        $j = $i + $step;
-        if ($j >= 0 && $j < count($categories)) {
-            $tmp = $categories[$i];
-            $categories[$i] = $categories[$j];
-            $categories[$j] = $tmp;
-        }
-        break;
+    // Ayni seviyedeki kardesler, gorunum sirasiyla
+    $kardesler = $ustId === null
+        ? dbAll('SELECT id FROM categories WHERE parent_id IS NULL ORDER BY sort_order, id')
+        : dbAll('SELECT id FROM categories WHERE parent_id = ? ORDER BY sort_order, id', [$ustId]);
+    $sira = array_map(fn($r) => (int)$r['id'], $kardesler);
+
+    $i = array_search($moveId, $sira, true);
+    $j = $i + $step;
+    // Listenin ucundaysa yer degistirmiyor; JSON surumu de sessizce
+    // ayni sirayi geri yaziyordu.
+    if ($i !== false && $j >= 0 && $j < count($sira)) {
+        $tmp = $sira[$i]; $sira[$i] = $sira[$j]; $sira[$j] = $tmp;
     }
 
-    if (!$found) {
-        foreach ($categories as $ci => $cat) {
-            $subs = $cat['subcategories'] ?? [];
-            foreach ($subs as $si => $sub) {
-                if ($sub['id'] != $moveId) continue;
-                $found = true;
-                $sj = $si + $step;
-                if ($sj >= 0 && $sj < count($subs)) {
-                    $tmp = $categories[$ci]['subcategories'][$si];
-                    $categories[$ci]['subcategories'][$si] = $categories[$ci]['subcategories'][$sj];
-                    $categories[$ci]['subcategories'][$sj] = $tmp;
-                }
-                break 2;
-            }
+    dbTransaction(function () use ($sira) {
+        $n = 1;
+        foreach ($sira as $catId) {
+            dbGuncelle('categories', ['sort_order' => $n++], ['id' => $catId]);
         }
-    }
-
-    if (!$found) catBlock('notfound');
-
-    catResequence($categories);
-    adminSaveJson('categories.json', $categories);
+    });
     adminRedirect('/admin/categories', 'moved');
 }
 
@@ -208,7 +155,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $slug = slugify($slugInput !== '' ? $slugInput : $name);
     if ($slug === '') $slug = 'kategori';
-    $slug = catUniqueSlug($slug, $categories, $id);
+    // categories.slug UNIQUE; cakisirsa -2, -3 ... ekleniyor
+    $slug = dbTekilSlug('categories', $slug, $id);
 
     // Görsel yükleme
     $image = '';
@@ -217,97 +165,65 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($uploaded) $image = 'assets/images/categories/' . $uploaded;
     }
 
+    /** Hedef üst kategori gerçekten var olan bir ana kategori mi? */
+    $ustGecerli = fn($ust) => (int)dbValue(
+        'SELECT COUNT(*) FROM categories WHERE id = ? AND parent_id IS NULL', [$ust]) === 1;
+
     if ($id) {
         // ---- GÜNCELLE ----
-        $current = null; $curMain = null; $curSub = null; $isSub = false;
-        foreach ($categories as $i => $cat) {
-            if ($cat['id'] == $id) { $current = $cat; $curMain = $i; break; }
-            foreach ($cat['subcategories'] ?? [] as $j => $sub) {
-                if ($sub['id'] == $id) {
-                    $current = $sub; $curMain = $i; $curSub = $j; $isSub = true;
-                    break 2;
-                }
+        $eskiUst = catUstId($id);
+        if ($eskiUst === false) catBlock('notfound');
+
+        // Denetimlerin tamami transaction'dan once; catBlock() exit cagiriyor.
+        $konumDegisti = ($parentId !== $eskiUst);
+        if ($konumDegisti) {
+            if ($parentId === (int)$id) catBlock('self_parent');
+            if ($eskiUst === null) {
+                // Ana kategori alta tasiniyor: altinda kayit varsa engelle
+                // (iki kademeden derin agac desteklenmiyor)
+                $altSayi = (int)dbValue(
+                    'SELECT COUNT(*) FROM categories WHERE parent_id = ?', [$id]);
+                if ($altSayi > 0) catBlock('parent_has_subs', $altSayi);
             }
-        }
-        if ($current === null) catBlock('notfound');
-
-        $current['name']        = $name;
-        $current['name_en']     = $nameEn;
-        $current['slug']        = $slug;
-        $current['description'] = $descr;
-        if ($image) $current['image'] = $image;
-
-        $currentParentId = $isSub ? (int)$categories[$curMain]['id'] : null;
-
-        if ($parentId === $currentParentId) {
-            // Konum değişmedi, yerinde güncelle
-            if ($isSub) $categories[$curMain]['subcategories'][$curSub] = $current;
-            else        $categories[$curMain] = $current;
-        } else {
-            // Başka bir üst kategoriye taşı ya da ana kategoriye terfi ettir
-            if ($parentId === $id) catBlock('self_parent');
-            if (!$isSub && !empty($current['subcategories'])) {
-                catBlock('parent_has_subs', count($current['subcategories']));
-            }
-
-            if ($isSub) array_splice($categories[$curMain]['subcategories'], $curSub, 1);
-            else        array_splice($categories, $curMain, 1);
-
-            if ($parentId) {
-                unset($current['subcategories'], $current['order']);
-                $placed = false;
-                foreach ($categories as $k => $cat) {
-                    if ($cat['id'] != $parentId) continue;
-                    if (empty($categories[$k]['subcategories'])) $categories[$k]['subcategories'] = [];
-                    $categories[$k]['subcategories'][] = $current;
-                    $placed = true;
-                    break;
-                }
-                if (!$placed) catBlock('notfound');
-            } else {
-                if (!isset($current['subcategories'])) $current['subcategories'] = [];
-                $categories[] = $current;
-            }
+            if ($parentId !== null && !$ustGecerli($parentId)) catBlock('notfound');
         }
 
-        catResequence($categories);
-        adminSaveJson('categories.json', $categories);
+        $alanlar = [
+            'name'        => $name,
+            'name_en'     => $nameEn,
+            'slug'        => $slug,
+            'description' => $descr,
+        ];
+        // Gorsel yalnizca yeni dosya yuklendiyse degisir
+        if ($image) $alanlar['image'] = $image;
+        if ($konumDegisti) {
+            $alanlar['parent_id']  = $parentId;
+            $alanlar['sort_order'] = dbSiraSonu('categories', ['parent_id' => $parentId]);
+        }
+
+        dbTransaction(function () use ($alanlar, $id, $konumDegisti, $eskiUst, $parentId) {
+            dbGuncelle('categories', $alanlar, ['id' => (int)$id]);
+            if ($konumDegisti) {
+                catSiraYenile($eskiUst);
+                catSiraYenile($parentId);
+            }
+        });
         adminRedirect('/admin/categories', 'updated');
     }
 
     // ---- YENİ EKLE ----
-    if ($parentId) {
-        $placed = false;
-        foreach ($categories as $k => $cat) {
-            if ($cat['id'] != $parentId) continue;
-            if (empty($categories[$k]['subcategories'])) $categories[$k]['subcategories'] = [];
-            $categories[$k]['subcategories'][] = [
-                'id'          => catNextSubId($categories[$k], $categories),
-                'name'        => $name,
-                'name_en'     => $nameEn,
-                'slug'        => $slug,
-                'image'       => $image,
-                'description' => $descr,
-            ];
-            $placed = true;
-            break;
-        }
-        if (!$placed) catBlock('notfound');
-    } else {
-        $categories[] = [
-            'id'            => catNextMainId($categories),
-            'name'          => $name,
-            'name_en'       => $nameEn,
-            'slug'          => $slug,
-            'image'         => $image,
-            'description'   => $descr,
-            'order'         => count($categories) + 1,
-            'subcategories' => [],
-        ];
-    }
+    if ($parentId !== null && !$ustGecerli($parentId)) catBlock('notfound');
 
-    catResequence($categories);
-    adminSaveJson('categories.json', $categories);
+    // id AUTO_INCREMENT'ten geliyor; listenin sonuna ekleniyor
+    dbEkle('categories', [
+        'name'        => $name,
+        'name_en'     => $nameEn,
+        'slug'        => $slug,
+        'image'       => $image,
+        'description' => $descr,
+        'parent_id'   => $parentId,
+        'sort_order'  => dbSiraSonu('categories', ['parent_id' => $parentId]),
+    ]);
     adminRedirect('/admin/categories', 'added');
 }
 

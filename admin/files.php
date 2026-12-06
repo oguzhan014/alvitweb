@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__ . '/layout.php';
 
-$kurumsal = loadJson('kurumsal.json');
+$kurumsal = getKurumsalAll();
 $message = '';
 
 // Yönetilebilir sayfalar: dosya listeleri ve video listesi
@@ -22,7 +22,8 @@ if (preg_match('#/files/delete/([a-z0-9-]+)/(\d+)$#', $adminUri, $m)) {
     $idx = (int)$m[2];
     if (isset($kurumsal[$slug]['documents'][$idx])) {
         array_splice($kurumsal[$slug]['documents'], $idx, 1);
-        saveJson('kurumsal.json', $kurumsal);
+        dbGuncelle('pages', ['documents' => dbJsonEncode($kurumsal[$slug]['documents'])],
+            ['slug' => $slug]);
     }
     header('Location: /admin/files?sayfa=' . urlencode($slug) . '&msg=deleted');
     exit;
@@ -34,7 +35,8 @@ if (preg_match('#/files/video-delete/([a-z0-9-]+)/(\d+)$#', $adminUri, $m)) {
     $idx = (int)$m[2];
     if (isset($kurumsal[$slug]['videos'][$idx])) {
         array_splice($kurumsal[$slug]['videos'], $idx, 1);
-        saveJson('kurumsal.json', $kurumsal);
+        dbGuncelle('pages', ['videos' => dbJsonEncode($kurumsal[$slug]['videos'])],
+            ['slug' => $slug]);
     }
     header('Location: /admin/files?sayfa=' . urlencode($slug) . '&msg=deleted');
     exit;
@@ -94,7 +96,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        saveJson('kurumsal.json', $kurumsal);
+        // Dosya ve video listeleri pages tablosunun JSON kolonlarinda;
+        // ikisi birlikte yaziliyor, tek UPDATE.
+        dbGuncelle('pages', [
+            'documents' => dbJsonEncode($kurumsal[$slug]['documents'] ?? []),
+            'videos'    => dbJsonEncode($kurumsal[$slug]['videos'] ?? []),
+        ], ['slug' => $slug]);
         adminRedirect('/admin/files?sayfa=' . urlencode($slug), $redirectCode ?? 'saved');
     }
 }

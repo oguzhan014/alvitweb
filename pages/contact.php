@@ -13,19 +13,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && csrfCheck()) {
     $message = cleanPostText($_POST['message'] ?? '');
 
     if ($name && $email && $message) {
-        $messages = loadJson('messages.json');
-        $maxId = 0;
-        foreach ($messages as $m) { if (($m['id'] ?? 0) > $maxId) $maxId = $m['id']; }
-        $messages[] = [
-            'id' => $maxId + 1,
-            'name' => $name,
-            'email' => $email,
-            'subject' => $subject,
-            'message' => $message,
-            'date' => date('Y-m-d H:i:s'),
-            'read' => false
-        ];
-        saveJson('messages.json', $messages);
+        // id artik AUTO_INCREMENT'ten geliyor; JSON surumundeki
+        // "tum mesajlari oku, en buyuk id'yi bul" adimina gerek kalmadi
+        // (iki kisi ayni anda gonderirse ayni id'yi uretebiliyordu).
+        dbEkle('messages', [
+            'name'       => $name,
+            'email'      => $email,
+            'subject'    => $subject,
+            'message'    => $message,
+            'created_at' => date('Y-m-d H:i:s'),
+            'is_read'    => 0,
+        ]);
     }
     header('Location: ' . langUrl('/iletisim') . '?ok=1');
     exit;

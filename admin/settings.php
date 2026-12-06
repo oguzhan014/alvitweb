@@ -23,7 +23,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $passwordChanged = true;
     }
 
-    saveJson('settings.json', $settings);
+    // Tek satir, tek UPDATE: transaction'a gerek yok, zaten atomik.
+    // admin_user, logo ve logo_footer bu formda duzenlenmiyor; dokunulmuyor.
+    $yazilacak = [
+        'site_name'        => $settings['site_name'],
+        'site_slogan'      => $settings['site_slogan'],
+        'site_description' => $settings['site_description'],
+        'phone'            => $settings['phone'],
+        'email'            => $settings['email'],
+        'address'          => $settings['address'],
+        'social'           => dbJsonEncode($settings['social']),
+        'footer_text'      => $settings['footer_text'],
+    ];
+    if ($passwordChanged) $yazilacak['admin_pass'] = $settings['admin_pass'];
+    dbGuncelle('settings', $yazilacak, ['id' => 1]);
     adminRedirect('/admin/settings', $passwordChanged ? 'password' : 'saved');
 }
 

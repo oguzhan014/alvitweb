@@ -22,29 +22,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $slugInput = trim($post['slug'] ?? '');
 
     if ($id) {
-        foreach ($pages as &$p) {
-            if ($p['id'] == $id) {
-                $p['title'] = $title;
-                $p['slug'] = $slugInput !== '' ? slugify($slugInput) : $p['slug'];
-                $p['content'] = $content;
-                $p['type'] = $type;
-                break;
-            }
-        }
-        unset($p);
-        saveJson('pages.json', $pages);
+        $mevcut = null;
+        foreach ($pages as $p) { if ($p['id'] == $id) { $mevcut = $p; break; } }
+        if (!$mevcut) adminRedirect('/admin/pages', 'notfound');
+
+        $slug = $slugInput !== '' ? slugify($slugInput) : $mevcut['slug'];
+        // pages.slug UNIQUE; cakisma olursa 500 yerine -2 ekli slug olusur
+        $slug = dbTekilSlug('pages', $slug, $id);
+        dbGuncelle('pages', [
+            'title'   => $title,
+            'slug'    => $slug,
+            'content' => $content,
+            'type'    => $type,
+        ], ['id' => $id]);
         adminRedirect('/admin/pages/edit/' . (int)$id, 'updated');
     } else {
-        $pages[] = [
-            'id' => getNextId($pages),
-            'title' => $title,
-            'slug' => $slugInput !== '' ? slugify($slugInput) : slugify($title),
-            'content' => $content,
-            'type' => $type,
-            'order' => count($pages) + 1
-        ];
-        $newId = $pages[count($pages) - 1]['id'];
-        saveJson('pages.json', $pages);
+        $slug = slugify($slugInput !== '' ? $slugInput : $title);
+        if ($slug === '') $slug = 'sayfa';
+        $newId = dbEkle('pages', [
+            'title'      => $title,
+            'slug'       => dbTekilSlug('pages', $slug),
+            'content'    => $content,
+            'type'       => $type,
+            'sort_order' => dbSiraSonu('pages'),
+        ]);
         adminRedirect('/admin/pages/edit/' . (int)$newId, 'added');
     }
 }
