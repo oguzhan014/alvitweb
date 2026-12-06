@@ -70,6 +70,8 @@ switch (true) {
     case $adminUri === '/categories':
     case $adminUri === '/categories/add':
     case preg_match('#^/categories/edit/(\d+)$#', $adminUri, $m) === 1:
+    case preg_match('#^/categories/delete/(\d+)$#', $adminUri, $m) === 1:
+    case preg_match('#^/categories/move/(\d+)/(up|down)$#', $adminUri, $m) === 1:
         include __DIR__ . '/categories.php';
         break;
     case $adminUri === '/pages':

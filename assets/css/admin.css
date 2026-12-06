@@ -560,3 +560,81 @@ textarea.form-control { height: 120px; resize: vertical; }
   .admin-login-panel { flex: 1 1 100%; background: var(--admin-primary); }
   .login-card { box-shadow: 0 20px 60px rgba(0,0,0,0.3); }
 }
+
+/* ============================================================
+   KATEGORİ YÖNETİMİ - alt kategori rozetleri ve satır işlemleri
+   ============================================================ */
+.cat-table td { vertical-align: middle; }
+
+.cat-slug {
+  font-size: 11px;
+  color: #999;
+  margin-top: 2px;
+}
+
+.subcat-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.subcat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #eef0f3;
+  border: 1px solid #dfe3e8;
+  border-radius: 5px;
+  padding: 3px 7px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.subcat-chip .subcat-name { color: #333; }
+
+.subcat-chip .subcat-count {
+  background: #fff;
+  border: 1px solid #dfe3e8;
+  border-radius: 10px;
+  padding: 0 6px;
+  font-size: 11px;
+  color: #666;
+}
+
+.subcat-chip a,
+.subcat-chip button {
+  background: none;
+  border: 0;
+  padding: 0 1px;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--admin-accent, #2d7ff9);
+  text-decoration: none;
+}
+
+.subcat-chip button:hover,
+.subcat-chip a:hover { opacity: .65; }
+
+.subcat-chip .chip-del { color: #c0392b; font-size: 15px; font-weight: 700; }
+
+.subcat-chip .chip-lock { font-size: 11px; opacity: .5; cursor: help; }
+
+.cat-actions { white-space: nowrap; }
+
+.cat-actions .btn-move {
+  background: #eef0f3;
+  color: #555;
+  border: 1px solid #dfe3e8;
+  padding: 4px 7px;
+  cursor: pointer;
+}
+
+.cat-actions .btn-move:hover { background: #e2e6ea; }
+
+.cat-actions .btn-disabled {
+  background: #f1f1f1;
+  color: #aaa;
+  border: 1px solid #e3e3e3;
+  cursor: not-allowed;
+}
