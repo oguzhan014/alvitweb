@@ -3,8 +3,27 @@
 // HELPERS - Veri okuma/yazma ve yardımcı fonksiyonlar
 // ============================================================
 
+require_once __DIR__ . '/db.php';
+
 define('DATA_DIR', __DIR__ . '/../data/');
 define('UPLOAD_DIR', __DIR__ . '/../assets/images/');
+
+/**
+ * İstek boyunca süren basit önbellek.
+ *
+ * JSON sürümünde getProducts() her çağrıldığında dosya yeniden
+ * okunuyordu ve bu bazı yerlerde çok sık oluyordu (örn. searchProducts
+ * her ürün için getCategoryById çağırıyor). Aynı davranışı veritabanında
+ * tekrarlamak istek başına yüzlerce sorgu demek olurdu; bu yüzden
+ * "hepsini yükle" fonksiyonları sonucu bir kez alıp saklar.
+ */
+function dbCache($anahtar, callable $uret) {
+    static $kutu = [];
+    if (!array_key_exists($anahtar, $kutu)) {
+        $kutu[$anahtar] = $uret();
+    }
+    return $kutu[$anahtar];
+}
 
 // ---- DİL SİSTEMİ ----
 $GLOBALS['_lang'] = 'tr';
@@ -175,28 +194,172 @@ function adminSaveJson($file, $data) {
     return true;
 }
 
+/**
+ * Site ayarları (tek satır). social iç içe dizi olarak döner,
+ * yani $settings['social']['facebook'] bugünkü gibi çalışır.
+ */
 function getSettings() {
-    return loadJson('settings.json');
+    return dbCache('settings', function () {
+        $satir = dbRow('SELECT * FROM settings WHERE id = 1');
+        if (!$satir) return [];
+        $satir['social'] = dbJsonDecode($satir['social']);
+        unset($satir['id']);
+        return $satir;
+    });
 }
 
+/**
+ * Kategoriler. Veritabanında parent_id ile düz duruyor; burada
+ * JSON sürümündeki iç içe şekle geri çevrilir (her ana kategorinin
+ * altında 'subcategories' dizisi) ki şablonlar değişmesin.
+ */
 function getCategories() {
-    return loadJson('categories.json');
+    return dbCache('categories', function () {
+        $ana = [];
+        $alt = [];
+        foreach (dbAll('SELECT * FROM categories ORDER BY sort_order, id') as $r) {
+            $kayit = [
+                'id'          => (int)$r['id'],
+                'name'        => $r['name'],
+                'slug'        => $r['slug'],
+                'image'       => $r['image'],
+                'description' => $r['description'] ?? '',
+                'name_en'     => $r['name_en'],
+            ];
+            if ($r['parent_id'] === null) {
+                $kayit['order'] = (int)$r['sort_order'];
+                $kayit['subcategories'] = [];
+                $ana[(int)$r['id']] = $kayit;
+            } else {
+                $alt[(int)$r['parent_id']][] = $kayit;
+            }
+        }
+        foreach ($alt as $ustId => $liste) {
+            if (isset($ana[$ustId])) $ana[$ustId]['subcategories'] = $liste;
+        }
+        return array_values($ana);
+    });
 }
 
+/**
+ * Tüm ürünler. Sıra id'ye göre; JSON dizisi de id sırasındaydı,
+ * yani katalogdaki görünüm sırası birebir korunur.
+ *
+ * collection_slug kolonu, şablonların beklediği 'collection'
+ * anahtarına çevrilir.
+ */
 function getProducts() {
-    return loadJson('products.json');
+    return dbCache('products', function () {
+        $cikti = [];
+        foreach (dbAll('SELECT * FROM products ORDER BY id') as $r) {
+            $cikti[] = [
+                'id'             => (int)$r['id'],
+                'name'           => $r['name'],
+                'slug'           => $r['slug'],
+                'code'           => $r['code'],
+                'category_id'    => (int)$r['category_id'],
+                'subcategory_id' => $r['subcategory_id'] !== null ? (int)$r['subcategory_id'] : null,
+                'features'       => $r['features'],
+                'palet'          => $r['palet'],
+                'images'         => dbJsonDecode($r['images']),
+                'documents'      => dbJsonDecode($r['documents']),
+                'featured'       => (bool)$r['featured'],
+                'spec_columns'   => dbJsonDecode($r['spec_columns']),
+                'spec_rows'      => dbJsonDecode($r['spec_rows']),
+                'source_url'     => $r['source_url'] ?? '',
+                'name_en'        => $r['name_en'],
+                'features_en'    => $r['features_en'],
+                'highlights'     => dbJsonDecode($r['highlights']),
+                'attributes'     => dbJsonDecode($r['attributes']),
+                'collection'     => $r['collection_slug'] ?? '',
+            ];
+        }
+        return $cikti;
+    });
 }
 
+/**
+ * CMS sayfaları. Kurumsal dosya/video verisi de aynı satırda
+ * (kurumsal.json pages tablosuna katıldı), bkz. getKurumsalAll().
+ */
 function getPages() {
-    return loadJson('pages.json');
+    return dbCache('pages', function () {
+        $cikti = [];
+        foreach (dbAll('SELECT * FROM pages ORDER BY sort_order, id') as $r) {
+            $cikti[] = [
+                'id'         => (int)$r['id'],
+                'title'      => $r['title'],
+                'title_en'   => $r['title_en'],
+                'slug'       => $r['slug'],
+                'content'    => $r['content'] ?? '',
+                'content_en' => $r['content_en'] ?? '',
+                'order'      => (int)$r['sort_order'],
+                'type'       => $r['type'],
+                'blocks'     => dbJsonDecode($r['blocks']),
+                'values'     => dbJsonDecode($r['values']),
+            ];
+        }
+        return $cikti;
+    });
 }
 
 function getSliders() {
-    return loadJson('sliders.json');
+    return dbCache('sliders', function () {
+        $cikti = [];
+        foreach (dbAll('SELECT * FROM sliders ORDER BY sort_order, id') as $r) {
+            $cikti[] = [
+                'id'          => (int)$r['id'],
+                'title'       => $r['title'],
+                'title_en'    => $r['title_en'],
+                'subtitle'    => $r['subtitle'],
+                'subtitle_en' => $r['subtitle_en'],
+                'image'       => $r['image'],
+                'link'        => $r['link'],
+                'active'      => (bool)$r['active'],
+                'order'       => (int)$r['sort_order'],
+            ];
+        }
+        return $cikti;
+    });
 }
 
 function getCertificates() {
-    return loadJson('certificates.json');
+    return dbCache('certificates', function () {
+        $cikti = [];
+        foreach (dbAll('SELECT * FROM certificates ORDER BY sort_order, id') as $r) {
+            $cikti[] = [
+                'id'       => (int)$r['id'],
+                'name'     => $r['name'],
+                'category' => $r['category'],
+                'file'     => $r['file'],
+            ];
+        }
+        return $cikti;
+    });
+}
+
+/**
+ * İletişim formu mesajları, eklenme sırasıyla.
+ *
+ * JSON sürümünde de dosya sırası buydu (contact.php diziye ekliyor);
+ * ters çevirme görüntüleme anında yapılıyor (admin/messages.php).
+ */
+function getMessages() {
+    return dbCache('messages', function () {
+        $cikti = [];
+        foreach (dbAll('SELECT * FROM messages ORDER BY id') as $r) {
+            $cikti[] = [
+                'id'      => (int)$r['id'],
+                'name'    => $r['name'],
+                'email'   => $r['email'],
+                'subject' => $r['subject'],
+                'message' => $r['message'] ?? '',
+                'date'    => $r['created_at'],
+                'read'    => (bool)$r['is_read'],
+            ];
+        }
+        return $cikti;
+    });
 }
 
 /**
@@ -229,8 +392,32 @@ function icon($name, $size = 24) {
          . $paths[$name] . '</svg>';
 }
 
+/** Ham koleksiyon listesi, slug anahtarlı; ürün sayısı hesaplanmadan. */
+function getCollectionsRaw() {
+    return dbCache('collections', function () {
+        $cikti = [];
+        foreach (dbAll('SELECT * FROM collections ORDER BY sort_order, slug') as $r) {
+            $cikti[$r['slug']] = [
+                'title'      => $r['title'],
+                'slug'       => $r['slug'],
+                'image'      => $r['image'],
+                'title_en'   => $r['title_en'],
+                'source_url' => $r['source_url'] ?? '',
+            ];
+        }
+        return $cikti;
+    });
+}
+
+/**
+ * Koleksiyonlar, ürün sayısı hesaplanmış ve çoktan aza sıralanmış.
+ *
+ * count veritabanında tutulmuyor; JSON sürümünde de her istekte
+ * hesaplanıyordu. Eşitlikte kayıt sırası korunur (PHP 8 sıralaması
+ * kararlıdır), yani bugünkü görünümle birebir aynı.
+ */
 function getCollections() {
-    $all = loadJson('collections.json');
+    $all = getCollectionsRaw();
     $products = getProducts();
     foreach ($all as $slug => &$col) {
         $col['count'] = count(array_filter($products, fn($p) => ($p['collection'] ?? '') === $slug));
@@ -241,7 +428,7 @@ function getCollections() {
 }
 
 function getCollectionBySlug($slug) {
-    $all = loadJson('collections.json');
+    $all = getCollectionsRaw();
     return $all[$slug] ?? null;
 }
 
@@ -250,9 +437,33 @@ function getProductsByCollection($slug) {
         fn($p) => ($p['collection'] ?? '') === $slug));
 }
 
-/** Kurumsal sayfalara ait dosya/video verisini döndürür. */
+/**
+ * Kurumsal dosya/video verisi, sayfa slug'ı anahtarlı.
+ *
+ * Eskiden ayrı bir kurumsal.json dosyasıydı; 6 anahtarının tamamı
+ * pages slug'larıyla eşleştiği için pages tablosunun documents /
+ * videos kolonlarına katıldı. Dönen şekil aynı bırakıldı.
+ */
+function getKurumsalAll() {
+    return dbCache('kurumsal', function () {
+        $cikti = [];
+        foreach (dbAll('SELECT slug, title, type, source_url, documents, videos FROM pages') as $r) {
+            $cikti[$r['slug']] = [
+                'title'      => $r['title'],
+                'slug'       => $r['slug'],
+                'type'       => $r['type'],
+                'source_url' => $r['source_url'] ?? '',
+                'documents'  => dbJsonDecode($r['documents']),
+                'videos'     => dbJsonDecode($r['videos']),
+            ];
+        }
+        return $cikti;
+    });
+}
+
+/** Tek bir kurumsal sayfanın dosya/video verisi. */
 function getKurumsalData($slug) {
-    $all = loadJson('kurumsal.json');
+    $all = getKurumsalAll();
     return $all[$slug] ?? [];
 }
 

@@ -164,6 +164,11 @@ CREATE TABLE `pages` (
   `source_url` VARCHAR(500)     NULL,
   `documents`  JSON             NULL,
   `videos`     JSON             NULL,
+  -- vizyon-misyon sayfasindaki vizyon/misyon kutulari ve deger kartlari.
+  -- pages/page.php bunlari dogrudan basar; serbest sekilli oldugu icin JSON.
+  -- NOT: `values` MySQL'de ayrilmis sozcuk, her yerde ters tirnakla yazilmali.
+  `blocks`     JSON             NULL,
+  `values`     JSON             NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_pages_slug` (`slug`),
   KEY `ix_pages_sort` (`sort_order`)

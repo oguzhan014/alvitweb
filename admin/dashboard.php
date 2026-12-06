@@ -3,7 +3,7 @@ require_once __DIR__ . '/layout.php';
 $products = getProducts();
 $categories = getCategories();
 $pages = getPages();
-$messages = loadJson('messages.json');
+$messages = getMessages();
 $unreadMessages = array_filter($messages, fn($m) => empty($m['read']));
 
 adminHeader('Dashboard');
@@ -56,7 +56,7 @@ adminHeader('Dashboard');
       $withSpecs = count(array_filter($products, fn($p) => !empty($p['spec_rows'])));
       $withDocs = count(array_filter($products, fn($p) => !empty($p['documents'])));
       $noImage = count(array_filter($products, fn($p) => empty($p['images'])));
-      $kurumsal = loadJson('kurumsal.json');
+      $kurumsal = getKurumsalAll();
       $reportCount = count($kurumsal['raporlar']['documents'] ?? []);
       $guideCount = count($kurumsal['montaj-kilavuzlari']['documents'] ?? []);
       $videoCount = count($kurumsal['urun-montaj-videolari']['videos'] ?? []);
@@ -64,7 +64,7 @@ adminHeader('Dashboard');
         ['Teknik tablosu olan ürün', $withSpecs . ' / ' . count($products), '/admin/products'],
         ['Teknik çizimi olan ürün', $withDocs . ' / ' . count($products), '/admin/products'],
         ['Görseli eksik ürün', (string)$noImage, '/admin/products'],
-        ['Koleksiyon', (string)count(loadJson('collections.json')), '/admin/collections'],
+        ['Koleksiyon', (string)count(getCollectionsRaw()), '/admin/collections'],
         ['Kalite belgesi', (string)count(getCertificates()), '/admin/certificates'],
         ['Rapor', (string)$reportCount, '/admin/files?sayfa=raporlar'],
         ['Montaj kılavuzu', (string)$guideCount, '/admin/files?sayfa=montaj-kilavuzlari'],

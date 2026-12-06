@@ -79,6 +79,37 @@ function jsonNesne($deger) {
     return json_encode($deger, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 }
 
+/**
+ * Kaynaktaki her alanın ya bir kolona ya da bilinçli atlananlar listesine
+ * düştüğünü denetler.
+ *
+ * Bu denetim olmadığı için ilk aktarımda pages.json'daki 'blocks' ve
+ * 'values' alanları sessizce düşmüştü. Artık haritaya eklenmemiş bir alan
+ * aktarımı durdurur.
+ *
+ * @param string   $etiket    Hata metninde görünecek kaynak adı
+ * @param array    $kayitlar  Denetlenecek kayıt listesi
+ * @param string[] $tasinan   Bir kolona yazılan alanlar
+ * @param string[] $atlanan   Bilinçli taşınmayan alanlar (gerekçe yorumda)
+ */
+function alanDenetimi($etiket, $kayitlar, $tasinan, $atlanan = []) {
+    $bilinen = array_flip(array_merge($tasinan, $atlanan));
+    $yabanci = [];
+    foreach ($kayitlar as $kayit) {
+        if (!is_array($kayit)) continue;
+        foreach (array_keys($kayit) as $alan) {
+            if (!isset($bilinen[$alan])) $yabanci[$alan] = true;
+        }
+    }
+    if ($yabanci) {
+        hata($etiket . ': haritada olmayan alan(lar) -> ' . implode(', ', array_keys($yabanci))
+             . '. Kolon ekleyin veya bilincli atlananlara yazin, yoksa veri kaybolur.');
+        return;
+    }
+    satir($etiket . ' alan haritasi', 'tam'
+        . ($atlanan ? ' (' . count($atlanan) . ' alan bilincli atlandi)' : ''));
+}
+
 // ------------------------------------------------------------
 // 1. KAYNAK VERİYİ OKU
 // ------------------------------------------------------------
@@ -139,6 +170,55 @@ if (empty($settings['admin_pass']) || strpos($settings['admin_pass'], '$2y$') !=
 if (!isset($settings['social']) || !is_array($settings['social'])) {
     uyari('settings.social bir nesne degil; bos JSON yazilacak.');
 }
+
+// -- her kaynak alaninin bir kolona dustugunu dogrula
+$altKategoriler = [];
+foreach ($categories as $cat) {
+    foreach ($cat['subcategories'] ?? [] as $sub) $altKategoriler[] = $sub;
+}
+alanDenetimi('settings.json', [$settings], [
+    'site_name','site_slogan','site_description','phone','email','address',
+    'logo','logo_footer','social','footer_text','admin_user','admin_pass',
+]);
+alanDenetimi('categories.json (ana)', $categories, [
+    'id','name','name_en','slug','image','description','order',
+], [
+    'subcategories', // ayri satirlara parent_id ile aciliyor
+]);
+alanDenetimi('categories.json (alt)', $altKategoriler, [
+    'id','name','name_en','slug','image','description',
+]);
+alanDenetimi('products.json', $products, [
+    'id','name','name_en','slug','code','category_id','subcategory_id',
+    'features','features_en','palet','images','documents','featured',
+    'spec_columns','spec_rows','source_url','highlights','attributes','collection',
+]);
+alanDenetimi('collections.json', array_values($collections), [
+    'title','title_en','slug','image','source_url',
+], [
+    // count her istekte urunlerden hesaplaniyor (getCollections), saklanmiyor.
+    // product_ids hicbir yerde okunmuyor; iliski products.collection_slug'ta.
+    'count','product_ids',
+]);
+alanDenetimi('pages.json', $pages, [
+    'id','title','title_en','slug','content','content_en','order','type','blocks','values',
+]);
+alanDenetimi('kurumsal.json', array_values($kurumsal), [
+    'slug','type','source_url','documents','videos',
+], [
+    // title ve content pages.json'daki ayni slug'dan geliyor, pages kolonlarina
+    // yaziliyor; kurumsal kopyasi kullanilmiyor (bkz. pages/page.php).
+    'title','content',
+]);
+alanDenetimi('sliders.json', $sliders, [
+    'id','title','title_en','subtitle','subtitle_en','image','link','active','order',
+]);
+alanDenetimi('certificates.json', $certificates, [
+    'id','name','category','file',
+]);
+alanDenetimi('messages.json', $messages, [
+    'id','name','email','subject','message','date','read',
+]);
 
 // -- kategori id / slug tekilligi
 $katSlug = [];
@@ -374,8 +454,8 @@ dbTransaction(function (PDO $pdo) use (
     $sayfaEkle = $pdo->prepare(
         'INSERT INTO pages
          (id, slug, title, title_en, content, content_en, type, sort_order,
-          source_url, documents, videos)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?)'
+          source_url, documents, videos, `blocks`, `values`)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)'
     );
     $dokToplam = 0; $vidToplam = 0;
     foreach (array_values($pages) as $i => $pg) {
@@ -396,9 +476,13 @@ dbTransaction(function (PDO $pdo) use (
             $k['source_url'] ?? ($pg['source_url'] ?? null),
             jsonKolon($dok),
             jsonKolon($vid),
+            jsonKolon($pg['blocks'] ?? []),
+            jsonKolon($pg['values'] ?? []),
         ]);
     }
     $yazilan['pages'] = count($pages);
+    $yazilan['pages_blok'] = array_sum(array_map(fn($p) => count($p['blocks'] ?? []), $pages));
+    $yazilan['pages_deger'] = array_sum(array_map(fn($p) => count($p['values'] ?? []), $pages));
     $yazilan['pages_dokuman'] = $dokToplam;
     $yazilan['pages_video'] = $vidToplam;
 

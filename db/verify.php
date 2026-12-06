@@ -74,6 +74,31 @@ foreach (dbAll('SELECT documents, videos FROM pages') as $r) {
 kontrol('kurumsal dokuman', $dokJson, $dokDb);
 kontrol('kurumsal video',   $vidJson, $vidDb);
 
+// vizyon-misyon sayfasindaki bloklar/degerler ilk aktarimda sessizce
+// dusmustu; bu kontrol icerigi slug bazinda birebir karsilastirir.
+$blokJson = 0; $degerJson = 0;
+foreach ($pages as $pg) {
+    $blokJson  += count($pg['blocks'] ?? []);
+    $degerJson += count($pg['values'] ?? []);
+}
+$blokDb = 0; $degerDb = 0; $icerikFark = 0;
+$kaynakSayfa = [];
+foreach ($pages as $pg) $kaynakSayfa[$pg['slug']] = $pg;
+foreach (dbAll('SELECT slug, `blocks`, `values` FROM pages') as $r) {
+    $bl = dbJsonDecode($r['blocks']);
+    $dg = dbJsonDecode($r['values']);
+    $blokDb  += count($bl);
+    $degerDb += count($dg);
+    $kaynak = $kaynakSayfa[$r['slug']] ?? [];
+    $esle = fn($a, $b) => json_encode(array_values($a), JSON_UNESCAPED_UNICODE)
+                       === json_encode(array_values($b), JSON_UNESCAPED_UNICODE);
+    if (!$esle($kaynak['blocks'] ?? [], $bl))  $icerikFark++;
+    if (!$esle($kaynak['values'] ?? [], $dg)) $icerikFark++;
+}
+kontrol('sayfa bloklari', $blokJson, $blokDb);
+kontrol('sayfa deger kartlari', $degerJson, $degerDb);
+kontrol('blok/deger icerik farki', 0, $icerikFark);
+
 // ------------------------------------------------------------
 baslik('2. BUTUNLUK KONTROLLERI');
 // ------------------------------------------------------------

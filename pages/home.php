@@ -9,7 +9,7 @@ $featured = getFeaturedProducts();
 $allProducts = getProducts();
 $productCount = count($allProducts);
 $collections = getCollections();
-$kurumsalAll = loadJson('kurumsal.json');
+$kurumsalAll = getKurumsalAll();
 $videoCount = count($kurumsalAll['urun-montaj-videolari']['videos'] ?? []);
 $guideCount = count($kurumsalAll['montaj-kilavuzlari']['documents'] ?? []);
 
