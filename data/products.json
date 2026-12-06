@@ -1652,7 +1652,7 @@
         "slug": "butonlar",
         "code": "GKP.4000",
         "category_id": 5,
-        "subcategory_id": 401,
+        "subcategory_id": null,
         "features": "Rezervuar Butonları",
         "palet": "1",
         "images": [
@@ -1699,7 +1699,7 @@
         "slug": "i-c-takimlar",
         "code": "42MCS",
         "category_id": 5,
-        "subcategory_id": 401,
+        "subcategory_id": null,
         "features": "Rezervuar İç Takım",
         "palet": "K20",
         "images": [
